@@ -1,3 +1,5 @@
+> Historical planning document. See [the implemented browser portal](PORTAL.md) for current behavior.
+
 # VSYK Web Application — Migration Analysis & Plan
 
 > Phase deliverable: **Analyze → Document → Plan** (implementation follows, in tracked increments).

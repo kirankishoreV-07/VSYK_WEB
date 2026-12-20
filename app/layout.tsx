@@ -1,19 +1,13 @@
 import type { Metadata } from "next";
-import { Inter, Space_Grotesk } from "next/font/google";
-import "./globals.css";
-import { Providers } from "@/lib/providers";
-
-const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-inter",
-  display: "swap",
-});
-
-const spaceGrotesk = Space_Grotesk({
-  subsets: ["latin"],
-  variable: "--font-space-grotesk",
-  display: "swap",
-});
+import localFont from 'next/font/local';
+import './globals.css';
+const inter=localFont({variable:'--font-inter',src:[
+  {path:'../portal/node_modules/@expo-google-fonts/inter/400Regular/Inter_400Regular.ttf',weight:'400'},
+  {path:'../portal/node_modules/@expo-google-fonts/inter/600SemiBold/Inter_600SemiBold.ttf',weight:'600'},
+  {path:'../portal/node_modules/@expo-google-fonts/inter/700Bold/Inter_700Bold.ttf',weight:'700'}]});
+const spaceGrotesk=localFont({variable:'--font-space-grotesk',src:[
+  {path:'../portal/node_modules/@expo-google-fonts/space-grotesk/500Medium/SpaceGrotesk_500Medium.ttf',weight:'500'},
+  {path:'../portal/node_modules/@expo-google-fonts/space-grotesk/700Bold/SpaceGrotesk_700Bold.ttf',weight:'700'}]});
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://vsykchits.in"),
@@ -81,7 +75,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={`${inter.variable} ${spaceGrotesk.variable}`}>
       <body className="min-h-screen bg-surface-alt antialiased">
-        <Providers>{children}</Providers>
+        {children}
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}

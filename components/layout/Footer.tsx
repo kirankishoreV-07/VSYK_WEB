@@ -31,7 +31,7 @@ const LINK_GROUPS = [
     title: "For Members",
     items: [
       { label: "Join a Chit", href: "/contact" },
-      { label: "Member Login", href: "/contact" },
+      { label: "Member Login", href: "/portal/login" },
       { label: "Payment Options", href: "/how-it-works#payments" },
       { label: "Auction Calendar", href: "/auctions" },
       { label: "Dividends", href: "/how-it-works#dividends" },
@@ -153,13 +153,13 @@ export function Footer() {
                 <ul className="mt-5 space-y-3 text-sm text-white/70">
                   {group.items.map((item) => (
                     <li key={item.href}>
-                      <Link
+                      <a
                         href={item.href}
                         className="group inline-flex items-center gap-1.5 transition-colors hover:text-teal-300"
                       >
                         <span>{item.label}</span>
                         <ArrowUpRight className="h-3 w-3 opacity-0 transition-all duration-300 group-hover:opacity-100" />
-                      </Link>
+                      </a>
                     </li>
                   ))}
                 </ul>

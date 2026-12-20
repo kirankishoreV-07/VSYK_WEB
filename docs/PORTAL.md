@@ -71,3 +71,24 @@ When changing the layout, check these cases.
 Desktop users can open Find with Cmd+K or Ctrl+K. On narrow screens, Menu and Find open the same searchable list. Page names are available immediately. Customer search starts with two characters and uses the signed-in admin's existing permissions. Closing the menu releases the search results. The directory supports customer type filtering, a profile link and a separate Payments shortcut. The dashboard's New Customer shortcut opens a form without saving a record.
 
 Test quick reopen with Escape followed by Ctrl+K. Check that a new query remains in the search box. Test the customer type selector and direct Payments link, and confirm that all group tabs remain reachable at phone widths.
+
+## Login domains
+
+The public site, including /login, only serves member OTP sign-in.
+admin.vsykchits.in and staff.vsykchits.in use the same Vercel project.
+Both internal roots restore the session for their origin or open that host's login.
+Old role query strings do not select a form. Each origin has separate browser storage.
+The proxy checks the login endpoint against the host. The API and database must
+still enforce user permissions on every protected operation.
+
+Before promoting, attach both internal domains to Production without redirects
+and enter Vercel's exact CNAME targets in Spaceship for admin and staff.
+Leave www, the apex, and all mail records unchanged. Confirm both domains have
+valid HTTPS and no redirect to www. Keep the previous release available until
+all three logins are verified.
+
+For local verification, run the production server and use localhost,
+admin.localhost and staff.localhost on the same port. From the web root run
+`PORT=3130 node --test scripts/portal-hosts.test.mjs` and
+`PORT=3130 node scripts/smoke.cjs`. The browser test uses fixture accounts and
+intercepts authentication, database and API requests.

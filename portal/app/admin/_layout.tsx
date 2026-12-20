@@ -31,7 +31,7 @@ function useAdminGuard() {
         return;
       }
       if (stored.status === 'none') {
-        router.replace('/(auth)/login?role=admin' as any);
+        router.replace('/(auth)/login' as any);
         return;
       }
       const { session } = stored;
@@ -47,7 +47,7 @@ function useAdminGuard() {
         return;
       }
       if (!adminRow) {
-        router.replace('/(auth)/login?role=admin' as any);
+        router.replace('/(auth)/login' as any);
         return;
       }
       setChecked(true);
@@ -59,7 +59,7 @@ function useAdminGuard() {
   // An expired or revoked session must not leave admin screens silently failing.
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
-      if (event === 'SIGNED_OUT') { setChecked(false); router.replace('/(auth)/login?role=admin' as any); }
+      if (event === 'SIGNED_OUT') { setChecked(false); router.replace('/(auth)/login' as any); }
     });
     return () => subscription.unsubscribe();
   }, [router]);

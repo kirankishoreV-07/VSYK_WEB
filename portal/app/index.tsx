@@ -1,3 +1,4 @@
+import { browserRole } from '../lib/portalHost';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Animated, Easing, StyleSheet, TouchableOpacity } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -62,17 +63,23 @@ export default function SplashScreen() {
       return;
     }
 
-    if ((stored.session.user.user_metadata as any)?.customer_id) {
+    const role = browserRole();
+    const metadata = stored.session.user.user_metadata;
+    if (role === 'member' && metadata?.customer_id) {
       router.replace('/member');
       return;
     }
 
     // Only a hint for where to go: the server checks staff on every request.
-    if ((stored.session.user.user_metadata as any)?.role === 'staff') {
+    if (role === 'staff' && metadata?.role === 'staff') {
       router.replace('/(staff)/staff' as any);
       return;
     }
 
+    if (role !== 'admin') {
+      router.replace('/(auth)/login');
+      return;
+    }
     const { data: admin, error } = await supabase
       .from('admin_users')
       .select('id')

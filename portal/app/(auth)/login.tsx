@@ -9,7 +9,8 @@ import {
   Alert,
 } from 'react-native';
 import { LocalizedText as Text } from '../../components/LocalizedText';
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import { browserRole } from '../../lib/portalHost';
+import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import * as WebBrowser from 'expo-web-browser';
 import { Image } from 'expo-image';
@@ -38,8 +39,7 @@ export default function LoginScreen() {
   const { t, i18n } = useTranslation();
   const router = useRouter();
   const { loginWithSession } = useMemberSession();
-  const initial = useLocalSearchParams().role;
-  const [role, setRole] = useState<'member' | 'staff' | 'admin'>(initial === 'admin' || initial === 'staff' ? initial : 'member');
+  const role = browserRole();
   const [phone, setPhone] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -218,7 +218,7 @@ export default function LoginScreen() {
       {/* Top App Bar */}
       <View style={styles.appBar}>
         <View style={styles.appBarLeft}>
-          <a style={{color:'#01789E',textDecoration:'none',fontFamily:'SpaceGrotesk_700Bold'}} href="/">← VSYK CHITS</a>
+          <a style={{color:'#01789E',textDecoration:'none',fontFamily:'SpaceGrotesk_700Bold'}} href={role === 'member' ? '/' : 'https://www.vsykchits.in/'}>← VSYK CHITS</a>
         </View>
         <TouchableOpacity
           style={styles.translateBtn}
@@ -244,72 +244,10 @@ export default function LoginScreen() {
                 transition={200}
               />
             </View>
-            <Text style={styles.welcomeTitle}>{t('login.welcomeBack')}</Text>
+            <Text style={styles.welcomeTitle}>{role === 'member' ? t('login.welcomeBack') : role === 'admin' ? t('login.admin') : t('staff.login_staff')}</Text>
             <Text style={styles.welcomeSubtitle}>
               {role === 'member' ? t('login.welcomeSubtitle') : role === 'staff' ? t('staff.login_staffSubtitle') : t('login.adminSubtitle')}
             </Text>
-          </View>
-
-          {/* Role Selector */}
-          <View style={styles.roleSelector}>
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityState={{ selected: role === 'member', disabled: loading }}
-              style={[
-                styles.roleBtn,
-                role === 'member' && styles.roleBtnActive,
-              ]}
-              onPress={() => {
-                if (loading) return;
-                setRole('member');
-                Haptics.selectionAsync();
-              }}
-              activeOpacity={0.8}
-            >
-              <Text
-                style={[
-                  styles.roleBtnText,
-                  role === 'member' && styles.roleBtnTextActive,
-                ]}
-              >
-                {t('login.member')}
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityState={{ selected: role === 'staff', disabled: loading }}
-              style={[styles.roleBtn, role === 'staff' && styles.roleBtnActive]}
-              onPress={() => { if(loading)return; setRole('staff'); Haptics.selectionAsync(); }}
-              activeOpacity={0.8}
-            >
-              <Text style={[styles.roleBtnText, role === 'staff' && styles.roleBtnTextActive]}>
-                {t('staff.login_staff')}
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityState={{ selected: role === 'admin', disabled: loading }}
-              style={[
-                styles.roleBtn,
-                role === 'admin' && styles.roleBtnActive,
-              ]}
-              onPress={() => {
-                if (loading) return;
-                setRole('admin');
-                Haptics.selectionAsync();
-                requestAnimationFrame(() => adminEmailRef.current?.focus());
-              }}
-              activeOpacity={0.8}
-            >
-              <Text
-                style={[
-                  styles.roleBtnText,
-                  role === 'admin' && styles.roleBtnTextActive,
-                ]}
-              >
-                {t('login.admin')}
-              </Text>
-            </TouchableOpacity>
           </View>
 
           {/* Login Form Card */}
@@ -654,37 +592,6 @@ const styles = StyleSheet.create({
     color: Colors.onSurfaceVariant,
     textAlign: 'center',
     maxWidth: 280,
-  },
-  roleSelector: {
-    flexDirection: 'row',
-    padding: 4,
-    backgroundColor: '#F1F5F9',
-    borderRadius: Radii.xl,
-    marginBottom: Spacing.xl,
-  },
-  roleBtn: {
-    flex: 1,
-    minHeight: 44,
-    paddingVertical: Spacing.sm,
-    paddingHorizontal: 4,
-    borderRadius: Radii.lg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  roleBtnActive: {
-    backgroundColor: '#FFFFFF',
-    ...Shadows.subtle,
-  },
-  roleBtnText: {
-    textAlign: 'center',
-    fontFamily: 'Inter_600SemiBold',
-    fontSize: 12,
-    letterSpacing: 0.6,
-    color: '#546981',
-    textTransform: 'uppercase',
-  },
-  roleBtnTextActive: {
-    color: Colors.primary,
   },
   formCard: {
     backgroundColor: '#FFFFFF',

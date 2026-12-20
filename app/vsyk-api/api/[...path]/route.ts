@@ -1,3 +1,4 @@
+import { portalRole } from '@/portal/lib/portalHost';
 import { NextRequest } from 'next/server';
 
 export const dynamic = 'force-dynamic';
@@ -8,6 +9,13 @@ const roots = new Set(['health','account','admin','auctions','auth','collections
 // token is forwarded. Authentication and role checks remain in Express.
 async function handle(req: NextRequest, {params}: {params: {path: string[]}}) {
   const parts = params.path;
+  if (parts[0] === 'auth') {
+    const role = portalRole(req.headers.get('host') || '');
+    const entry = role === 'member' ? 'otp' : role;
+    if (parts[1] !== entry) {
+      return Response.json({error:'Unknown endpoint.'}, {status:404});
+    }
+  }
   const origin = req.headers.get('origin');
   if ((origin && !['https://'+req.headers.get('host'),'http://'+req.headers.get('host')].includes(origin)) ||
       ['cross-site','same-site'].includes(req.headers.get('sec-fetch-site') || '')) {

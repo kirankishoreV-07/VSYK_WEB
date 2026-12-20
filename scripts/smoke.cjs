@@ -1,6 +1,8 @@
 const {chromium}=require('../portal/node_modules/playwright');
 const assert=require('node:assert/strict');
-const origin='http://127.0.0.1:'+(process.env.PORT||3130);
+const port=process.env.PORT||3130;
+const hosts={member:'http://localhost:'+port,admin:'http://admin.localhost:'+port,staff:'http://staff.localhost:'+port};
+let origin=hosts.member;
 const fs=require('node:fs');
 (async()=>{
 const browser=await chromium.launch({channel:'chrome'});
@@ -15,7 +17,7 @@ const user=()=>({id:'test-user',user_metadata:role==='member'?{customer_id:'test
 await page.routeWebSocket(/.*/,()=>{});
 await page.route('**/*',route=>{
  const url=new URL(route.request().url()),p=url.pathname;
- if(url.origin===origin&&!p.startsWith('/vsyk-api'))return route.continue();
+ if(Object.values(hosts).includes(url.origin)&&!p.startsWith('/vsyk-api'))return route.continue();
  if(p.includes('/api/reports/')){
    const file=p.endsWith('/member')?'transactions':'collections';
    const pdf=process.env.PDF_FIXTURES?fs.readFileSync(process.env.PDF_FIXTURES+'/'+file+'.pdf'):Buffer.from('%PDF-fixture');
@@ -42,7 +44,7 @@ await page.goto(origin+'/');
 await page.locator('a[href="/portal/login"]').first().click({timeout:12000});
 await page.waitForURL('**/portal/login');
 await page.goto(origin+'/admin/reports');
-await page.waitForURL('**/portal/login?role=admin');
+await page.waitForURL('**/portal/login');
 await page.goto(origin+'/app/wallet');
 await page.waitForURL('**/portal/login');
 await page.goto(origin+'/login');
@@ -76,6 +78,7 @@ await page.locator('main input').first().fill('+91 91234 56789');
 assert.equal(await page.locator('main input').first().inputValue(),'9123456789');
 await page.locator('main input').first().fill('');
 await show('login');
+assert.doesNotMatch(await page.locator('body').innerText(),/admin|staff/i);
 await page.getByLabel('Change language').click();
 await page.getByLabel('மொழியை மாற்று').waitFor();
 await show('tamil');
@@ -90,8 +93,17 @@ for(const [section,labels] of Object.entries(en)){
 }
 await page.reload();
 await page.locator('html[lang="ta-IN"]').waitFor({state:'attached'});
+async function chooseLogin(label){
+ const host=label===ta.login.admin?hosts.admin:label===ta.staff.login_staff?hosts.staff:hosts.member;
+ await page.goto(host+'/portal/login?role='+(host===hosts.admin?'staff':'admin'));
+ await page.waitForURL(host+'/portal/login');
+ await page.locator('main input').first().waitFor();
+ if(await page.getByLabel('Change language').isVisible())await page.getByLabel('Change language').click();
+ await page.getByLabel('மொழியை மாற்று').waitFor();
+ assert.equal(await page.locator('main input').count(),host===hosts.member?1:2);
+}
 async function checkTamil(label,heading){
- await page.getByText(label,{exact:true}).click();
+ await chooseLogin(label);
  assert.ok((await page.locator('aside h1').textContent()).includes(heading));
  const english=await page.locator('.web-login').evaluate(root=>[
    root.innerText,...Array.from(root.querySelectorAll('input,[aria-label]'),el=>(el.placeholder||'')+' '+(el.getAttribute('aria-label')||''))
@@ -117,7 +129,7 @@ await checkTamil(ta.staff.login_staff,ta.login.staffTitle);
 await show('ta-staff');
 await page.setViewportSize({width:320,height:680});
 for (const label of [ta.login.admin,ta.staff.login_staff,ta.login.member]){
- await page.getByText(label,{exact:true}).click();
+ await chooseLogin(label);
  await page.evaluate(()=>document.fonts.ready);
  const overflow=await page.locator('main div').evaluateAll(nodes=>nodes.filter(n=>n.clientWidth && n.scrollWidth>n.clientWidth+2).map(n=>n.innerText.slice(0,25)));
  await page.screenshot({path:'/tmp/ta-'+label+'.png',scale:'css'});
@@ -179,8 +191,10 @@ async function pdf(label,option) {
 await pdf('Download PDF','Transaction history');
 await page.goto(origin+'/admin');await show('guard');assert.ok(page.url().includes('/portal/login'));
 await page.setViewportSize({width:390,height:844});
-await page.goto(origin+'/login');
-await page.getByText('Admin',{exact:true}).first().click();
+origin=hosts.admin;
+await page.goto(origin+'/');
+await page.getByLabel('மொழியை மாற்று').click();
+await page.getByLabel('Change language').waitFor();
 await checkLoginPaint();
 await show('adminLogin');
 role='admin';
@@ -289,7 +303,10 @@ for (const slug of ['customers','auctions','collections/followups','collections/
 await page.getByText('Sign out',{exact:true}).first().click();
 await page.waitForURL('**/portal/login**');
 role='staff';
-await page.getByText('Staff',{exact:true}).first().click();
+origin=hosts.staff;
+await page.goto(origin+'/');
+await page.getByLabel('மொழியை மாற்று').click();
+await page.getByLabel('Change language').waitFor();
 await checkLoginPaint();
 await page.locator('input').first().fill('9123456789');
 await page.locator('input').last().fill('fixture');

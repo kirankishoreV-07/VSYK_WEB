@@ -295,6 +295,33 @@ await page.getByText('Select Date',{exact:true}).first().click();
 await page.locator('input[type=date]').fill('2026-12-31');
 await page.getByText('DONE',{exact:true}).first().click();
 await page.getByText('31/12/2026',{exact:true}).first().waitFor();
+// Exercise auction setup without launching or touching production data.
+const auctionGroup = {
+ id:'88888888-8888-4888-8888-888888888888', name:'Auction Test Group', group_code:'ATG',
+ status:'active', value:10000000, duration_months:2, capacity:2, monthly_installment:5000000,
+};
+const auctionRows = [
+ {id:'scheduled-cycle',auction_number:1,scheduled_at:'2099-06-01T12:00:00Z',closes_at:'2099-06-01T14:00:00Z',min_bid:1000,max_bid:500000},
+ {id:'pending-cycle',auction_number:2,scheduled_at:'1970-01-01T00:00:00Z',min_bid:0,max_bid:0},
+].map(row=>({...row,status:'upcoming',chit_group_id:auctionGroup.id,chit_groups:auctionGroup}));
+const auctionFixturePaths = /rest\/v1\/(auctions|chit_groups)\?/;
+await page.route(auctionFixturePaths, route => {
+ const url = new URL(route.request().url());
+ assert.equal(route.request().method(),'GET');
+ return route.fulfill({json:url.pathname.endsWith('/auctions') ? auctionRows
+   : route.request().headers().accept?.includes('object') ? auctionGroup : [auctionGroup]});
+});
+await page.goto(origin+'/admin/auctions');
+await page.getByText('Scheduled Auctions',{exact:true}).waitFor();
+await page.getByText('Auctions to Set Up',{exact:true}).waitFor();
+await page.getByRole('button',{name:'Start live auction · Auction Test Group · Auction #2',exact:true}).click();
+await page.getByText('Go Live Now',{exact:true}).waitFor();
+assert.ok(page.url().includes('prepareAuction=pending-cycle'));
+await page.goto(origin+'/portal/admin/groups/'+auctionGroup.id);
+await page.getByText('Start Live Auction · Auction #1',{exact:true}).waitFor();
+await page.getByRole('button',{name:'Start live auction #1',exact:true}).click();
+await page.getByText('Go Live Now',{exact:true}).waitFor();
+await page.unroute(auctionFixturePaths);
 for (const slug of ['customers','auctions','collections/followups','collections/approvals','settings','dashboard']){
  await page.goto(origin+'/admin/'+slug);
  await show(slug.replace('/','-'));

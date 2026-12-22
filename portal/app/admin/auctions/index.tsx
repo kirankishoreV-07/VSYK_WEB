@@ -2,7 +2,6 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Text, ScrollView, StyleSheet, TouchableOpacity, RefreshControl, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppLogo } from '../../../components/AppLogo';
-import Svg, { Path } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { supabase } from '../../../lib/supabase';
@@ -32,7 +31,7 @@ export type AuctionRow = {
   winner_prize_amount: number;
   winner_name: string | null;
   winner_member_id: string | null;
-  chit_groups: { name: string; group_code: string; value: number; capacity: number; accounting_type?: string } | null;
+  chit_groups: { name: string; group_code: string; value: number; capacity: number; accounting_type?: string; status: string } | null;
   _bid_count?: number;
   _winner_display?: string;
 };
@@ -41,10 +40,6 @@ export type AuctionRow = {
 const fmt = (d: string | null) => {
   if (!d) return '—';
   return new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-};
-const fmtDate = (d: string | null) => {
-  if (!d) return '—';
-  return new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 };
 const fmtRupees = (paise: number) => `₹${Math.round(paise / 100).toLocaleString('en-IN')}`;
 const statusColor = (s: string) =>
@@ -56,7 +51,7 @@ async function loadAuctionRows(): Promise<AuctionRow[]> {
   const rows: AuctionRow[] = [];
   for (let offset = 0; ; offset += 500) {
     const { data, error } = await supabase.from('auctions')
-      .select('*, chit_groups(name, group_code, value, capacity, accounting_type)')
+      .select('*, chit_groups(name, group_code, value, capacity, accounting_type, status)')
       .order('scheduled_at', { ascending: false }).order('id', { ascending: true })
       .range(offset, offset + 499);
     if (error) throw error;
@@ -172,8 +167,13 @@ export default function AdminAuctionsIndex() {
     };
   }, []);
 
-  const live = allAuctions.find(a => a.status === 'live');
+  const live = allAuctions.filter(a => a.status === 'live');
+  const upcoming = allAuctions.filter(a => a.status === 'upcoming');
   const scheduledUpcoming = filterScheduledUpcomingForTab(allAuctions);
+  const pending = upcoming.filter(auction => !scheduledUpcoming.includes(auction)).sort((left, right) =>
+    (left.chit_groups?.name || '').localeCompare(right.chit_groups?.name || '')
+    || (left.auction_number ?? 0) - (right.auction_number ?? 0),
+  );
   const history = allAuctions.filter(a => a.status === 'completed' || a.status === 'cancelled');
 
 
@@ -186,11 +186,11 @@ export default function AdminAuctionsIndex() {
           <Text style={st.appBarTitle}>Auctions</Text>
         </View>
         <TouchableOpacity
-          style={[st.liveBtn, !live && st.liveBtnOff]}
-          onPress={() => { Haptics.selectionAsync(); router.push(live ? { pathname: '/admin/auctions/live', params: { auctionId: live.id } } : '/admin/auctions/live'); }}
+          style={st.liveBtn}
+          accessibilityRole="button"
+          onPress={() => { Haptics.selectionAsync(); router.push('/admin/groups'); }}
         >
-          <View style={[st.liveDot, { backgroundColor: live ? '#FFFFFF' : '#94A3B8' }]} />
-          <Text style={[st.liveBtnText, !live && { color: '#64748B' }]}>{live ? 'LIVE NOW' : 'No Live'}</Text>
+          <Text style={st.liveBtnText}>Browse Groups</Text>
         </TouchableOpacity>
       </View>
 
@@ -199,7 +199,7 @@ export default function AdminAuctionsIndex() {
         {(['upcoming', 'history'] as const).map(t => (
           <TouchableOpacity key={t} style={[st.tab, activeTab === t && st.tabActive]} onPress={() => { setActiveTab(t); Haptics.selectionAsync(); }}>
             <Text style={[st.tabText, activeTab === t && st.tabTextActive]}>
-              {t === 'upcoming' ? `Upcoming  ${scheduledUpcoming.length > 0 ? `(${scheduledUpcoming.length})` : ''}` : 'History'}
+              {t === 'upcoming' ? `Upcoming  ${upcoming.length > 0 ? `(${upcoming.length})` : ''}` : 'History'}
             </Text>
           </TouchableOpacity>
         ))}
@@ -214,7 +214,7 @@ export default function AdminAuctionsIndex() {
         {loading ? (
           <ActivityIndicator color="#005E7D" size="large" style={{ marginTop: 60 }} />
         ) : activeTab === 'upcoming' ? (
-          <UpcomingTab live={live} upcoming={scheduledUpcoming} router={router} />
+          <UpcomingTab live={live} scheduled={scheduledUpcoming} pending={pending} router={router} />
         ) : (
           <AuctionHistoryPanel history={history} />
         )}
@@ -226,38 +226,44 @@ export default function AdminAuctionsIndex() {
 }
 
 // ─── Upcoming Tab ─────────────────────────────────────────────
-function UpcomingTab({ live, upcoming, router }: { live: AuctionRow | undefined; upcoming: AuctionRow[]; router: any }) {
+function UpcomingTab({ live, scheduled, pending, router }: {
+  live: AuctionRow[];
+  scheduled: AuctionRow[];
+  pending: AuctionRow[];
+  router: ReturnType<typeof useRouter>;
+}) {
+  const liveGroups = new Set(live.map(auction => auction.chit_group_id));
   return (
     <View>
-      {/* Live banner */}
-      {live && (
-        <TouchableOpacity style={st.liveBanner} onPress={() => router.push({ pathname: '/admin/auctions/live', params: { auctionId: live.id } })} activeOpacity={0.85}>
+      {live.map(auction => (
+        <TouchableOpacity
+          key={auction.id}
+          accessibilityRole="button"
+          style={st.liveBanner}
+          onPress={() => router.push({ pathname: '/admin/auctions/live', params: { auctionId: auction.id } })}
+        >
           <View style={st.livePulse} />
           <View style={{ flex: 1 }}>
-            <Text style={st.liveBannerTitle}>AUCTION IN PROGRESS</Text>
+            <Text style={st.liveBannerTitle}>Open Live Auction</Text>
             <Text style={st.liveBannerSub}>
-              {live.chit_groups?.name} · Auction #{live.auction_number} · {live._bid_count || 0} bids so far
+              {auction.chit_groups?.name} · Auction #{auction.auction_number} · {auction._bid_count || 0} bids
             </Text>
           </View>
-          <View style={st.liveBannerArrow}>
-            <Svg width={20} height={20} viewBox="0 0 24 24" fill="#FFFFFF">
-              <Path d="M8.59 16.59L13.17 12 8.59 7.41 10 6l6 6-6 6-1.41-1.41z" />
-            </Svg>
-          </View>
         </TouchableOpacity>
-      )}
+      ))}
 
-      {!live && (
-        <View style={st.noLiveCard}>
-          <Text style={st.noLiveTitle}>No auction is currently live</Text>
-          <Text style={st.noLiveSub}>Go to a Chit Group and tap "START AUCTION" on the roadmap to launch one.</Text>
-        </View>
-      )}
+      {!live.length && <Text style={st.noLiveSub}>No auction is currently live.</Text>}
 
-      {upcoming.length > 0 && (
-        <>
-          <Text style={st.sectionTitle}>Scheduled Auctions</Text>
-          {upcoming.map(a => (
+      {([
+        { title: 'Scheduled Auctions', rows: scheduled, configured: true },
+        { title: 'Auctions to Set Up', rows: pending, configured: false },
+      ]).map(({ title, rows, configured }) => rows.length > 0 && (
+        <React.Fragment key={title}>
+          <Text style={st.sectionTitle}>{title}</Text>
+          {rows.map(a => {
+            const groupHasLiveAuction = liveGroups.has(a.chit_group_id);
+            const canStart = a.chit_groups?.status === 'active' && !groupHasLiveAuction;
+            return (
               <View key={a.id} style={st.upcomingCard}>
                 <View style={st.upcomingHeader}>
                   <View style={{ flex: 1 }}>
@@ -265,11 +271,11 @@ function UpcomingTab({ live, upcoming, router }: { live: AuctionRow | undefined;
                     <Text style={st.upcomingCode}>{a.chit_groups?.group_code ? `${a.chit_groups.group_code} · ` : ''}Auction #{a.auction_number}</Text>
                   </View>
                   <View style={[st.statusPill, { backgroundColor: statusBg('upcoming') }]}>
-                    <Text style={[st.statusPillText, { color: statusColor('upcoming') }]}>SCHEDULED</Text>
+                    <Text style={[st.statusPillText, { color: statusColor('upcoming') }]}>{configured ? 'SCHEDULED' : 'NEEDS SETUP'}</Text>
                   </View>
                 </View>
 
-                <View style={st.upcomingGrid}>
+                {configured && <View style={st.upcomingGrid}>
                   <View style={st.upcomingCell}>
                     <Text style={st.cellLabel}>STARTS</Text>
                     <Text style={st.cellVal}>{fmt(a.scheduled_at)}</Text>
@@ -286,13 +292,30 @@ function UpcomingTab({ live, upcoming, router }: { live: AuctionRow | undefined;
                     <Text style={st.cellLabel}>BID RANGE</Text>
                     <Text style={st.cellVal}>{fmtRupees(a.min_bid)} – {a.max_bid ? fmtRupees(a.max_bid) : 'No max'}</Text>
                   </View>
-                </View>
+                </View>}
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={`${canStart ? 'Start live auction' : 'Open group'} · ${a.chit_groups?.name || 'Chit group'} · Auction #${a.auction_number}`}
+                  style={st.auctionAction}
+                  onPress={() => router.push({
+                    pathname: '/admin/groups/[id]',
+                    params: {
+                      id: a.chit_group_id,
+                      ...(canStart ? { prepareAuction: a.id } : {}),
+                    },
+                  })}
+                >
+                  <Text style={st.liveBtnText}>{canStart ? 'Start Live Auction' : 'Open Group'}</Text>
+                </TouchableOpacity>
+                {groupHasLiveAuction && <Text style={st.noLiveSub}>Another auction is live in this group.</Text>}
+                {a.chit_groups?.status === 'draft' && <Text style={st.noLiveSub}>Activate this group before starting an auction.</Text>}
               </View>
-            ))}
-        </>
-      )}
+            );
+          })}
+        </React.Fragment>
+      ))}
 
-      {!live && upcoming.length === 0 && (
+      {!live.length && scheduled.length === 0 && pending.length === 0 && (
         <View style={st.emptyCard}>
           <Text style={st.emptyText}>No upcoming auctions configured yet.</Text>
         </View>
@@ -303,6 +326,7 @@ function UpcomingTab({ live, upcoming, router }: { live: AuctionRow | undefined;
 
 // ─── Styles ───────────────────────────────────────────────────
 const st = StyleSheet.create({
+  auctionAction: { backgroundColor: '#005E7D', borderRadius: 10, minHeight: 44, alignItems: 'center', justifyContent: 'center', marginTop: 12 },
   container: { flex: 1, backgroundColor: '#F8F9FF' },
   appBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, height: 64, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
   appBarLeft: { flexDirection: 'row', alignItems: 'center', gap: 12 },
@@ -310,8 +334,6 @@ const st = StyleSheet.create({
   avatar: { width: '100%', height: '100%' },
   appBarTitle: { fontFamily: 'SpaceGrotesk_700Bold', fontSize: 20, color: '#0F172A', letterSpacing: -0.5 },
   liveBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#10B981', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 100 },
-  liveBtnOff: { backgroundColor: '#F1F5F9' },
-  liveDot: { width: 8, height: 8, borderRadius: 4 },
   liveBtnText: { fontFamily: 'Inter_700Bold', fontSize: 11, color: '#FFFFFF', letterSpacing: 0.5 },
   tabs: { flexDirection: 'row', backgroundColor: '#FFFFFF', paddingHorizontal: 20, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
   tab: { paddingVertical: 14, marginRight: 24, borderBottomWidth: 2, borderBottomColor: 'transparent' },
@@ -326,10 +348,7 @@ const st = StyleSheet.create({
   livePulse: { width: 12, height: 12, borderRadius: 6, backgroundColor: '#FFFFFF' },
   liveBannerTitle: { fontFamily: 'Inter_700Bold', fontSize: 11, color: '#FFFFFF', letterSpacing: 1, marginBottom: 4 },
   liveBannerSub: { fontFamily: 'Inter_500Medium', fontSize: 13, color: 'rgba(255,255,255,0.85)' },
-  liveBannerArrow: { width: 32, height: 32, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' },
 
-  noLiveCard: { backgroundColor: '#F8FAFC', borderRadius: 16, padding: 20, alignItems: 'center', marginBottom: 20, borderWidth: 1, borderColor: '#E2E8F0', borderStyle: 'dashed' },
-  noLiveTitle: { fontFamily: 'Inter_600SemiBold', fontSize: 14, color: '#64748B', marginBottom: 6 },
   noLiveSub: { fontFamily: 'Inter_400Regular', fontSize: 12, color: '#94A3B8', textAlign: 'center', lineHeight: 18 },
 
   // Upcoming card

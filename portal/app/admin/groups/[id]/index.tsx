@@ -14,11 +14,11 @@ import { RecordPrizeSettlementModal } from '../../../../components/admin/custome
 import { PrizeSettlementDetailsModal } from '../../../../components/admin/customers/PrizeSettlementDetailsModal';
 import { getAuctionWinnerDisplayName } from '../../../../lib/auctionWinner';
 import {
-  dedupeAuctionCycles,
   getMemberDueAfterAuction,
   ensureBaseSchedulesForMember,
 } from '../../../../lib/chitPayments';
 import {
+  dedupeAuctionRows,
   isAuctionScheduledDisplay,
   sanitizePlaceholderAuctionSchedules,
   getPlaceholderAuctionScheduleDate,
@@ -123,7 +123,8 @@ function Step3Review({
 
 export default function AdminGroupDetail() {
   const router = useRouter();
-  const { id } = useLocalSearchParams();
+  const { id, prepareAuction } = useLocalSearchParams<{ id: string; prepareAuction?: string }>();
+  const openedAuctionRef = useRef<string | undefined>(undefined);
   const handleParentBack = useAdminParentBack('/admin/groups');
   const [group, setGroup] = useState<any>(null);
   const [members, setMembers] = useState<any[]>([]);
@@ -302,7 +303,7 @@ export default function AdminGroupDetail() {
         .from('auctions')
         .select('*')
         .eq('chit_group_id', group.id)
-        .order('auction_number', { ascending: false });
+        .order('scheduled_at', { ascending: false }).order('id', { ascending: true });
       if (error) {
         auctionsLoadedRef.current = false;
         console.error('Error fetching auctions:', error);
@@ -318,7 +319,7 @@ export default function AdminGroupDetail() {
           .from('auctions')
           .select('*')
           .eq('chit_group_id', group.id)
-          .order('auction_number', { ascending: false });
+          .order('scheduled_at', { ascending: false }).order('id', { ascending: true });
         finalRows = refreshed || rows;
         setAuctions(finalRows);
       } else {
@@ -428,7 +429,7 @@ export default function AdminGroupDetail() {
   }, [group, auctions]);
 
   const deduplicatedAuctions = React.useMemo(
-    () => dedupeAuctionCycles(auctions) as typeof auctions,
+    () => dedupeAuctionRows(auctions).sort((left, right) => left.auction_number - right.auction_number),
     [auctions],
   );
 
@@ -473,7 +474,7 @@ export default function AdminGroupDetail() {
     setLoading(false);
   };
 
-  const handleOpenScheduleModal = (auction: any) => {
+  const handleOpenScheduleModal = useCallback((auction: any) => {
     setSelectedAuctionForSchedule(auction);
     setPrepStep(1);
     setTempMinBid(String((auction.min_bid || 0) / 100));
@@ -498,7 +499,24 @@ export default function AdminGroupDetail() {
     }
 
     setShowScheduleModal(true);
-  };
+  }, [group?.value]);
+
+  const liveAuction = deduplicatedAuctions.find(auction => auction.status === 'live');
+  const nextAuction = deduplicatedAuctions.find(auction => auction.status === 'upcoming');
+  const canStartAuction = group?.status === 'active' && !liveAuction;
+
+  useEffect(() => {
+    if (!prepareAuction || openedAuctionRef.current === prepareAuction) return;
+    if (!canStartAuction) return;
+    const requested = deduplicatedAuctions.find(
+      auction => auction.id === prepareAuction && auction.chit_group_id === group?.id && auction.status === 'upcoming',
+    );
+    if (requested) {
+      openedAuctionRef.current = prepareAuction;
+      handleOpenScheduleModal(requested);
+    }
+  }, [prepareAuction, group?.id, deduplicatedAuctions, canStartAuction, handleOpenScheduleModal]);
+
 
   const handleSaveSchedule = async (setLive = false) => {
     if (!selectedAuctionForSchedule || !group) return;
@@ -540,7 +558,7 @@ export default function AdminGroupDetail() {
     setIsValidatingSchedule(true);
     try {
       // Only check overlap against live/completed auctions — NOT upcoming placeholders
-      const { data: overlaps } = await supabase
+      const { data: overlaps, error: overlapError } = await supabase
         .from('auctions')
         .select('id, auction_number, status')
         .eq('chit_group_id', group.id)
@@ -549,6 +567,7 @@ export default function AdminGroupDetail() {
         .filter('scheduled_at', 'lte', tempClosesAt.toISOString())
         .filter('closes_at', 'gte', tempScheduledAt.toISOString());
 
+      if (overlapError) throw overlapError;
       if (overlaps && overlaps.length > 0) {
         Alert.alert('Conflict Detected', `This time slot overlaps with Auction #${overlaps[0].auction_number} (${overlaps[0].status}).`);
         setIsValidatingSchedule(false);
@@ -556,13 +575,14 @@ export default function AdminGroupDetail() {
       }
 
       if (setLive) {
-        const { data: liveAuctions } = await supabase
+        const { data: liveAuctions, error: liveError } = await supabase
           .from('auctions')
           .select('id, auction_number')
           .eq('chit_group_id', group.id)
           .eq('status', 'live')
           .neq('id', selectedAuctionForSchedule.id);
 
+        if (liveError) throw liveError;
         if (liveAuctions && liveAuctions.length > 0) {
           Alert.alert('Conflict Detected', `Auction #${liveAuctions[0].auction_number} is already LIVE. Only one auction can be live at a time.`);
           setIsValidatingSchedule(false);
@@ -570,7 +590,7 @@ export default function AdminGroupDetail() {
         }
       }
 
-      const { error } = await supabase
+      const { data: savedAuction, error } = await supabase
         .from('auctions')
         .update({
           min_bid: Math.round(min * 100),
@@ -579,9 +599,14 @@ export default function AdminGroupDetail() {
           closes_at: tempClosesAt.toISOString(),
           status: setLive ? 'live' : selectedAuctionForSchedule.status
         })
-        .eq('id', selectedAuctionForSchedule.id);
+        .eq('id', selectedAuctionForSchedule.id)
+        .eq('chit_group_id', group.id)
+        .eq('status', 'upcoming')
+        .select('id')
+        .maybeSingle();
 
       if (error) throw error;
+      if (!savedAuction) throw new Error('This auction changed while you were editing it. Refresh the group and try again.');
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       setShowScheduleModal(false);
       fetchAuctions();
@@ -877,6 +902,25 @@ export default function AdminGroupDetail() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#005E7D" />}
       >
         <LoadErrorBanner visible={loadFailed} onRetry={() => { void onRefresh(); }} />
+        {liveAuction ? (
+          <TouchableOpacity
+            accessibilityRole="button"
+            style={styles.timelineActionBtnLive}
+            onPress={() => router.push({ pathname: '/admin/auctions/live', params: { auctionId: liveAuction.id } })}
+          >
+            <Text style={styles.timelineActionBtnTextLive}>Open Live Auction · Auction #{liveAuction.auction_number}</Text>
+          </TouchableOpacity>
+        ) : nextAuction && canStartAuction ? (
+          <TouchableOpacity
+            accessibilityRole="button"
+            style={styles.timelineActionBtnLive}
+            onPress={() => handleOpenScheduleModal(nextAuction)}
+          >
+            <Text style={styles.timelineActionBtnTextLive}>Start Live Auction · Auction #{nextAuction.auction_number}</Text>
+          </TouchableOpacity>
+        ) : group?.status === 'draft' && (
+          <Text style={styles.timelineSettlementHint}>Activate this group to start a live auction.</Text>
+        )}
         {/* Group Info Card */}
         <View style={styles.engineCard}>
           <View style={styles.glowBg} />
@@ -1024,7 +1068,7 @@ export default function AdminGroupDetail() {
                       <View>
                         <Text style={styles.timelineMonth}>Auction #{auction.auction_number}</Text>
                         <Text style={styles.timelineStatus}>
-                          {isLive ? 'LIVE NOW' : isCompleted ? 'SETTLED' : isScheduled ? 'SCHEDULED' : 'PENDING SETUP'}
+                          {isLive ? 'LIVE NOW' : isCompleted ? 'SETTLED' : isScheduled ? 'SCHEDULED' : auction.status === 'cancelled' ? 'CANCELLED' : 'PENDING SETUP'}
                         </Text>
                       </View>
                       {isScheduled && !isCompleted && (
@@ -1153,21 +1197,34 @@ export default function AdminGroupDetail() {
                         })()}
                       </View>
                     ) : null}
-                    {!isCompleted && (
+                    {(isLive || isUpcoming) && (
                       <View style={styles.timelineActions}>
                         {isLive ? (
                           <TouchableOpacity style={styles.timelineActionBtnLive} onPress={() => router.push({ pathname: '/admin/auctions/live', params: { auctionId: auction.id } })}>
                             <Text style={styles.timelineActionBtnTextLive}>ENTER LIVE AUCTION →</Text>
                           </TouchableOpacity>
-                        ) : (
+                        ) : canStartAuction ? (
                           <TouchableOpacity
-                            style={[styles.timelineActionBtn, isScheduled && { borderColor: '#F59E0B', backgroundColor: '#FFFBEB' }]}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Start live auction #${auction.auction_number}`}
+                            style={styles.timelineActionBtnLive}
                             onPress={() => handleOpenScheduleModal(auction)}
                           >
-                            <Text style={[styles.timelineActionBtnText, isScheduled && { color: '#D97706' }]}>
-                              {isScheduled ? 'START AUCTION' : 'SET UP AUCTION'}
-                            </Text>
+                            <Text style={styles.timelineActionBtnTextLive}>Start Live Auction</Text>
                           </TouchableOpacity>
+                        ) : (
+                          <>
+                            <Text style={styles.timelineSettlementHint}>
+                              {liveAuction ? `Auction #${liveAuction.auction_number} is already live in this group.` : 'A live auction requires an active group.'}
+                            </Text>
+                            <TouchableOpacity
+                              accessibilityRole="button"
+                              style={styles.timelineActionBtn}
+                              onPress={() => handleOpenScheduleModal(auction)}
+                            >
+                              <Text style={styles.timelineActionBtnText}>Set Up Schedule</Text>
+                            </TouchableOpacity>
+                          </>
                         )}
                       </View>
                     )}
@@ -1442,8 +1499,7 @@ export default function AdminGroupDetail() {
                       <Text style={styles.prepStepSub}>Choose to go live immediately or schedule for a future time.</Text>
                     </View>
 
-                    {/* GO LIVE NOW card */}
-                    <TouchableOpacity
+                    {canStartAuction && <TouchableOpacity
                       style={[styles.modeCard, styles.modeCardLive]}
                       onPress={() => {
                         // Auto-set start = now, close = now + 2 hours
@@ -1467,7 +1523,7 @@ export default function AdminGroupDetail() {
                       <Svg width={20} height={20} viewBox="0 0 24 24" fill="rgba(255,255,255,0.7)">
                         <Path d="M8.59 16.59L13.17 12 8.59 7.41 10 6l6 6-6 6-1.41-1.41z" />
                       </Svg>
-                    </TouchableOpacity>
+                    </TouchableOpacity>}
 
                     {/* SCHEDULE card */}
                     <TouchableOpacity
@@ -1970,7 +2026,7 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center'
   },
   timelineActionBtnText: { fontFamily: 'Inter_700Bold', fontSize: 11, color: '#64748B', letterSpacing: 0.5 },
-  timelineActionBtnLive: { backgroundColor: '#10B981', paddingVertical: 12, borderRadius: 10, alignItems: 'center' },
+  timelineActionBtnLive: { backgroundColor: '#005E7D', minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 12, borderRadius: 10, alignItems: 'center' },
   timelineActionBtnTextLive: { fontFamily: 'Inter_700Bold', fontSize: 12, color: '#FFFFFF', letterSpacing: 0.5 },
   timelineSettlementBtn: {
     flexDirection: 'row',

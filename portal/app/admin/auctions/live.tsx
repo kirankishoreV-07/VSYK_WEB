@@ -598,8 +598,20 @@ export default function AdminLiveAuction() {
               This auction is UPCOMING, not LIVE.
             </Text>
             <Text style={{ color: '#F59E0B', textAlign: 'center', fontSize: 14, marginTop: 8, opacity: 0.8 }}>
-              Go to the Chits tab, open this group, and click "START AUCTION" on the timeline to launch it.
+              Open the auction setup to review the bid range and choose when to go live.
             </Text>
+            {auction?.status === 'upcoming' && (
+              <TouchableOpacity
+                accessibilityRole="button"
+                style={[styles.controlBtn, styles.btnSettle, { marginTop: 12 }]}
+                onPress={() => router.push({
+                  pathname: '/admin/groups/[id]',
+                  params: { id: auction.chit_group_id, prepareAuction: auction.id },
+                })}
+              >
+                <Text style={styles.btnText}>Open Auction Setup</Text>
+              </TouchableOpacity>
+            )}
           </View>
         ) : (
           <View style={styles.controlsRow}>
